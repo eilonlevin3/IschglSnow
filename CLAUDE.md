@@ -9,7 +9,7 @@ The owner's app for skiing at Ischgl, Austria (started 2026-12-27 by Telegram). 
 
 - Repo: `C:\Repos\Ischgl`. No build step, vanilla JS, classic `<script>` tags, Leaflet 1.9.4 from unpkg.
   Local run: `start.bat` (http://localhost:8784/).
-- Not published yet (2026-12-27): creating a public GitHub repo needs the owner's explicit OK.
+- Published 2026-12-30 (owner said "Publish"): GitHub eilonlevin3/IschglSnow, Pages https://eilonlevin3.github.io/IschglSnow/ from main/root. On every change bump `?v=` in index.html and CACHE in sw.js.
 
 ## Data
 
