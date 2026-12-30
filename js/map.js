@@ -23,9 +23,22 @@
     const topo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
       maxZoom: 19, maxNativeZoom: 17, attribution: '© OpenTopoMap (CC-BY-SA)',
     });
-    const satNames = L.layerGroup([sat, names]).addTo(map);
+    const satNames = L.layerGroup([sat, names]);
+    // Winter (owner, 2026-12-30: snow cover, terrain that stands out): Copernicus Sentinel-2 on 6 Mar 2025 (full
+    // snow, clear sky, 10 m), toned to keep detail in the snow and shaded with the terrain (AWS Terrain Tiles).
+    // Built offline into tiles/winter z10-14 (see CLAUDE.md). Outside its box the summer imagery shows; past z14
+    // it is upscaled.
+    const esri = (url) => L.tileLayer(url, { maxZoom: 19, maxNativeZoom: 18 });
+    const winter = L.layerGroup([
+      esri(sat._url),
+      L.tileLayer('tiles/winter/{z}/{x}/{y}.webp?v=2', {
+        maxZoom: 19, minNativeZoom: 10, maxNativeZoom: 14, bounds: [[46.86, 10.08], [47.10, 10.44]],
+        attribution: 'Winter: Copernicus Sentinel-2, Mar 2025',
+      }),
+      esri(names._url),
+    ]).addTo(map);
     const runs = L.layerGroup().addTo(map), lifts = L.layerGroup().addTo(map);
-    L.control.layers({ Satellite: satNames, Topo: topo }, { 'Ski runs': runs, Lifts: lifts }, { position: 'topright' }).addTo(map);
+    L.control.layers({ 'Winter (snow)': winter, 'Summer satellite': satNames, Topo: topo }, { 'Ski runs': runs, Lifts: lifts }, { position: 'topright' }).addTo(map);
     L.control.zoom({ position: 'bottomright' }).addTo(map);
     map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
     map.attributionControl.addAttribution('© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OSM</a>');

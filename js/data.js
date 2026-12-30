@@ -51,7 +51,37 @@ window.IS = window.IS || {};
     return Object.fromEntries(list.map((p, i) => [p.id, arr[i] && arr[i].daily]));
   }
 
-  // LWD Tirol station graphs (PNG): the top panel is the snow depth. span: woche | monat | winter
+  // Measured snow depth by hour since 1 Oct, per LWD station id (data/history.json, kept fresh by a GitHub Action
+  // from the LWD Tirol CSV archive, which has no CORS). Times: 'start' + i hours.
+  async function history(force) {
+    const res = await getJSON('hist1', 'data/history.json', force);
+    const d = res.data, t0 = Date.parse(d.start);
+    const out = {};
+    for (const [id, vals] of Object.entries(d.stations)) out[id] = vals.map((v, i) => (v == null ? null : { t: t0 + i * 3600000, v })).filter(Boolean);
+    return out;
+  }
+
+  // Model for the graphs. Daily new snow and temperatures from 1 Oct (past_days) to 7 days ahead: Open-Meteo best
+  // match (fine ICON-D2 grid first, so altitudes differ; ECMWF's 25 km cell gives every station the same number).
+  // Hourly snow depth ahead: ECMWF IFS (one model the whole week, no jumps where models switch), used only as a
+  // CHANGE added to the measured depth (models' own depth is off by tens of cm, see CLAUDE.md). Epoch seconds.
+  async function model(list, force) {
+    const q = (f) => list.map(f).join(',');
+    const where = 'latitude=' + q((p) => p.lat.toFixed(4)) + '&longitude=' + q((p) => p.lon.toFixed(4)) + '&elevation=' + q((p) => p.ele);
+    const now = new Date(), oct1 = new Date(now.getMonth() >= 9 ? now.getFullYear() : now.getFullYear() - 1, 9, 1);
+    const past = Math.min(92, Math.ceil((now - oct1) / 864e5) + 1);
+    const base = 'https://api.open-meteo.com/v1/forecast?' + where + '&timeformat=unixtime&timezone=Europe%2FVienna';
+    const key = list.map((p) => p.id).join('.').slice(0, 100);
+    const [dly, hly] = await Promise.all([
+      getJSON('md2-' + key, base + '&daily=snowfall_sum,temperature_2m_max,temperature_2m_min&past_days=' + past + '&forecast_days=7', force),
+      getJSON('mh3-' + key, base + '&models=ecmwf_ifs025&hourly=snow_depth,snowfall&forecast_days=7', force),
+    ]);
+    const arr = (r) => (Array.isArray(r.data) ? r.data : [r.data]);
+    const D = arr(dly), H = arr(hly);
+    return Object.fromEntries(list.map((p, i) => [p.id, { daily: D[i] && D[i].daily, hourly: H[i] && H[i].hourly }]));
+  }
+
+  // LWD Tirol station graphs (PNG), linked as "full station graph". span: woche | monat | winter
   const plotUrl = (plot, span) => 'https://wiski.tirol.gv.at/lawine/grafiken/800/standard/' + span + '/' + plot + '.png';
 
   let arenaP = null;
@@ -91,6 +121,10 @@ window.IS = window.IS || {};
     t.style.top = Math.max(6, y - h - 12) + 'px';
   }
 
-  IS.data = { AREA, stations, forecast, plotUrl, arena };
-  IS.util = { parse, dayLabel, viennaHour, esc, ago, tip, MONTHS };
+  // Vienna-time parts of an epoch ms (the phone may be set to Israel time).
+  const VF = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Vienna', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  function vparts(ms) { const o = {}; VF.formatToParts(new Date(ms)).forEach((x) => { o[x.type] = x.value; }); return o; }
+
+  IS.data = { AREA, stations, forecast, history, model, plotUrl, arena };
+  IS.util = { parse, dayLabel, viennaHour, esc, ago, tip, MONTHS, vparts };
 })();

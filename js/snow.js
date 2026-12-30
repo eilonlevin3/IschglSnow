@@ -1,23 +1,30 @@
-/* Snow page: measured snow depth at the stations around Ischgl, by altitude, and for the one you tap
- * its season graph (LWD Tirol) and the new snow forecast (Open-Meteo). */
+/* Snow page: measured snow depth at the stations around Ischgl, by altitude, and for the one you tap one graph
+ * with the measured depth so far and the forecast ahead, plus new snow per day (owner, 2026-12-30: history and
+ * forecast in the same graph, a y axis that fits the numbers, built for the phone, like Dawn Patrol's mud chart). */
 (function () {
-  const { esc, dayLabel, ago, tip } = IS.util;
+  const { esc, ago, tip, vparts } = IS.util;
   // Stations in the Ischgl ski area itself come first in the story; the rest are nearby.
   const IN_ARENA = new Set(['INAC2', 'IPIS2']);
-  const SPANS = [['woche', 'Week'], ['monat', 'Month'], ['winter', 'Season']];
+  const SPANS = [[7, '7 days'], [30, '30 days'], [0, 'Season']];
+  const DAY = 864e5, HOUR = 36e5;
   let sel = localStorage.getItem('is-station') || 'INAC2';
-  let span = localStorage.getItem('is-span') || 'winter';
+  let span = +(localStorage.getItem('is-span2') || 7);
   let mini = null;
 
   async function render(box, force) {
     const st = await IS.data.stations(force);
     const list = st.list.slice().sort((a, b) => b.ele - a.ele);
-    let fc = {};
-    try { fc = await IS.data.forecast(list, force); } catch (e) { /* forecast is extra */ }
+    let md = {}, hist = {};
+    await Promise.all([
+      IS.data.model(list, force).then((r) => { md = r; }).catch(() => {}),   // forecast is extra
+      IS.data.history(force).then((r) => { hist = r; }).catch(() => {}),
+    ]);
+    const now = Date.now();
     list.forEach((p) => {
-      const d = fc[p.id];
-      p.next7 = d ? d.snowfall_sum.reduce((s, v) => s + (v || 0), 0) : null;
-      p.fc = d;
+      p.m = md[p.id];
+      p.hist = hist[p.id] || [];
+      const d = p.m && p.m.daily;
+      p.next7 = d ? d.time.reduce((s, t, i) => s + (t * 1000 >= now - DAY + HOUR ? d.snowfall_sum[i] || 0 : 0), 0) : null;
     });
     if (!list.find((p) => p.id === sel)) sel = (list.find((p) => IN_ARENA.has(p.id)) || list[0]).id;
     const max = Math.max(...list.map((p) => p.hs), 20);
@@ -30,6 +37,7 @@
         '<p class="muted small">Tap a station on the map or in the list for its graph.</p>' +
         '<div id="mini"></div>' +
       '</section>' +
+      '<section class="card" id="detail"></section>' +
       '<section class="card"><h2>By altitude</h2><div class="alt">' +
         list.map((p) => '<button class="arow' + (p.id === sel ? ' on' : '') + '" data-id="' + esc(p.id) + '">' +
           '<span class="an"><b>' + esc(p.name) + '</b><small>' + p.ele + ' m' + (IN_ARENA.has(p.id) ? ' · ski area' : '') + '</small></span>' +
@@ -37,8 +45,7 @@
           '<span class="av"><b>' + cm(p.hs) + '</b><small>' + (p.next7 >= 1 ? '+' + Math.round(p.next7) + ' cm coming' : delta(p.d24)) + '</small></span>' +
         '</button>').join('') +
       '</div><p class="small muted">Snow depth measured by the Tirol avalanche service (LWD Tirol) stations in and around the Ischgl ski area. There is no station in Ischgl village (1377 m). "Coming" = new snow forecast for the next 7 days at that altitude (it settles, so depth grows less).</p></section>' +
-      '<section class="card" id="detail"></section>' +
-      '<p class="small muted foot">Measured snow: <a href="https://lawinen.report/weather/stations" target="_blank" rel="noopener">LWD Tirol / avalanche.report</a>. Forecast: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0). Updated ' + ago(st.at) + (st.stale ? ' (offline copy)' : '') + '.</p>';
+      '<p class="small muted foot">Measured snow: <a href="https://lawinen.report/weather/stations" target="_blank" rel="noopener">LWD Tirol / avalanche.report</a>. Forecast: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>, ECMWF model (CC BY 4.0). Updated ' + ago(st.at) + (st.stale ? ' (offline copy)' : '') + '.</p>';
 
     const markers = {};
     function select(id, scroll) {
@@ -53,6 +60,7 @@
     if (mini) { mini.remove(); mini = null; }
     mini = L.map(box.querySelector('#mini'), { zoomControl: false, attributionControl: false, scrollWheelZoom: false, zoomSnap: 0.25 });
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 }).addTo(mini);
+    L.tileLayer('tiles/winter/{z}/{x}/{y}.webp?v=2', { maxZoom: 18, minNativeZoom: 10, maxNativeZoom: 14, bounds: [[46.86, 10.08], [47.10, 10.44]] }).addTo(mini);
     // The ski area outline (lifts) for orientation.
     IS.data.arena().then((a) => { if (mini) a.lifts.forEach((l) => L.polyline(l.c, { color: '#ffd23f', weight: 1.5, opacity: 0.8, interactive: false }).addTo(mini)); });
     list.forEach((p) => {
@@ -64,47 +72,149 @@
     select(sel, false);
   }
 
-  function detail(p) {
-    const box = document.getElementById('detail');
-    const when = p.at ? p.at.slice(11, 16) : '';
-    box.innerHTML = '<h2>' + esc(p.name) + ' · ' + p.ele + ' m</h2>' +
-      '<p><b>' + cm(p.hs) + '</b> measured at ' + when + (p.t != null ? ' · ' + p.t.toFixed(1) + '°C' : '') +
-        ' · ' + delta(p.d24) + (p.d72 != null ? ' · ' + (Math.abs(p.d72) < 1 ? 'no change' : (p.d72 > 0 ? '+' : '−') + Math.round(Math.abs(p.d72)) + ' cm') + ' in 3 days' : '') + '</p>' +
-      '<div class="chart-head"><h3 class="ch">Snow depth (cm), measured</h3><div class="seg">' +
-        SPANS.map(([k, n]) => '<button data-s="' + k + '"' + (k === span ? ' class="on"' : '') + '>' + n + '</button>').join('') + '</div></div>' +
-      (p.plot ? '<a class="plot" href="' + IS.data.plotUrl(p.plot, span) + '" target="_blank" rel="noopener" title="Open the full station graph"><img alt="Snow depth graph for ' + esc(p.name) + '" src="' + IS.data.plotUrl(p.plot, span) + '"></a>' +
-        '<p class="small muted">The station\'s own graph from LWD Tirol (pink line = snow depth). Tap it for the full graph with temperature and wind.</p>' : '<p class="muted small">No graph for this station.</p>') +
-      (p.fc ? '<h3 class="ch">New snow forecast per day (cm)</h3><div class="chart" id="new-chart"></div>' +
-        '<p class="small muted">' + Math.round(p.next7) + ' cm in the next 7 days at ' + p.ele + ' m (Open-Meteo model).</p>' : '');
-    box.querySelectorAll('.seg button').forEach((b) => { b.onclick = () => { span = b.dataset.s; try { localStorage.setItem('is-span', span); } catch (e) {} detail(p); }; });
-    if (p.fc) newChart(box.querySelector('#new-chart'), p.fc);
+  // Series for one station: measured (hourly + the live reading), forecast (measured now + ECMWF's change in
+  // depth), and days (new snow, temperatures; past ones too).
+  function series(p) {
+    const now = p.at ? Date.parse(p.at) : Date.now();
+    const meas = p.hist.filter((q) => q.t < now - 30 * 60000);
+    if (p.hs != null) meas.push({ t: now, v: p.hs });
+    let fut = [];
+    const h = p.m && p.m.hourly;
+    if (h && h.snow_depth && p.hs != null) {
+      const ts = h.time.map((t) => t * 1000), sd = h.snow_depth;
+      let k = ts.findIndex((t) => t >= now - 30 * 60000);
+      if (k >= 0 && sd[k] != null) {
+        // ECMWF's 25 km cell can get more (or less) snow than this altitude: scale its rises by local new snow
+        // (best match, finer grid) over ECMWF's own, so the line agrees with the bars below.
+        const ecNew = h.snowfall ? h.snowfall.slice(k + 1).reduce((s2, v) => s2 + (v || 0), 0) : 0;
+        const kRise = ecNew > 1 && p.next7 != null ? Math.min(1.5, p.next7 / ecNew) : 1;
+        let v = p.hs;
+        fut = [{ t: now, v }];
+        for (let i = k + 1; i < ts.length; i++) {
+          if (sd[i] == null || sd[i - 1] == null) continue;
+          const dd = (sd[i] - sd[i - 1]) * 100;
+          v = Math.max(0, v + (dd > 0 ? dd * kRise : dd));
+          fut.push({ t: ts[i], v });
+        }
+      }
+    }
+    const d = p.m && p.m.daily;
+    const days = d ? d.time.map((t, i) => ({ t: t * 1000, snow: d.snowfall_sum[i] || 0, tmin: d.temperature_2m_min[i], tmax: d.temperature_2m_max[i] })) : [];
+    return { now, meas, fut, days };
   }
 
-  function newChart(box, d) {
-    const W = Math.max(300, box.clientWidth || 320), Ht = 150, L = 30, B = 34, T = 16;
-    const n = d.time.length, vals = d.snowfall_sum.map((v) => v || 0);
-    const top = Math.max(5, Math.ceil(Math.max(...vals) / 5) * 5);
-    const y = (v) => T + (Ht - T - B) * (1 - v / top);
-    const slot = (W - L) / n, bw = Math.min(34, slot - 6);
-    let svg = '<svg viewBox="0 0 ' + W + ' ' + Ht + '" width="100%" height="' + Ht + '" role="img" aria-label="New snow forecast per day">';
-    [0, top / 2, top].forEach((g) => { svg += '<line class="grid" x1="' + L + '" x2="' + W + '" y1="' + y(g) + '" y2="' + y(g) + '"/><text x="' + (L - 4) + '" y="' + (y(g) + 4) + '" text-anchor="end">' + g + '</text>'; });
-    d.time.forEach((t, i) => {
-      const cx = L + slot * i + slot / 2, v = vals[i];
-      if (v > 0.05) svg += '<path class="nbar" d="' + roundTop(cx - bw / 2, y(v), bw, y(0) - y(v)) + '"/><text class="val" x="' + cx + '" y="' + (y(v) - 4) + '" text-anchor="middle">' + (v >= 9.5 ? Math.round(v) : v.toFixed(1)) + '</text>';
-      const lab = dayLabel(t).split(' ');
-      svg += '<text x="' + cx + '" y="' + (Ht - 18) + '" text-anchor="middle">' + lab[0] + '</text><text x="' + cx + '" y="' + (Ht - 5) + '" text-anchor="middle">' + lab[1] + '</text>';
-      svg += '<rect class="hit" data-i="' + i + '" x="' + (L + slot * i) + '" y="0" width="' + slot + '" height="' + (Ht - B) + '"/>';
+  function detail(p) {
+    const box = document.getElementById('detail');
+    const s = series(p);
+    const when = p.at ? vparts(Date.parse(p.at)) : null;
+    const end = s.fut.length ? s.fut[s.fut.length - 1] : null;
+    const chg = end ? Math.round(end.v - p.hs) : null;
+    box.innerHTML = '<div class="dhead"><div><h2>' + esc(p.name) + '</h2><small class="muted">' + p.ele + ' m' + (IN_ARENA.has(p.id) ? ' · Ischgl ski area' : '') + '</small></div>' +
+        '<div class="dnow"><b>' + cm(p.hs) + '</b><small>' + (when ? 'at ' + when.hour + ':' + when.minute : '') + (p.t != null ? ' · ' + p.t.toFixed(1) + '°C' : '') + '</small></div></div>' +
+      '<div class="kpis">' +
+        kpi('24 h', delta(p.d24, true)) + kpi('3 days', delta(p.d72, true)) +
+        kpi('Next 7 days', p.next7 != null ? (p.next7 >= 1 ? '+' + Math.round(p.next7) + ' cm new' : 'no new snow') : '–') +
+        (chg != null ? kpi('Depth in 7 days', '≈ ' + cm(end.v)) : '') +
+      '</div>' +
+      '<div class="chart-head"><h3 class="ch">Snow depth (cm)</h3><div class="seg">' +
+        SPANS.map(([k, n]) => '<button data-s="' + k + '"' + (k === span ? ' class="on"' : '') + '>' + n + '</button>').join('') + '</div></div>' +
+      (s.meas.length > 1 || s.fut.length > 1 ? '<div class="chart" id="depth-chart"></div>' +
+        '<div class="legend-row"><span><i class="lg meas"></i>Measured</span><span><i class="lg fut"></i>Forecast</span><span><i class="lg bar"></i>New snow / day</span></div>' +
+        '<p class="small muted">Touch and slide along the graph for each day. Measured by the station (LWD Tirol); the forecast adds the ECMWF model\'s change in depth (new snow, settling, melt) to the depth measured now.' +
+        (p.plot ? ' <a href="' + IS.data.plotUrl(p.plot, 'winter') + '" target="_blank" rel="noopener">Full station graph</a>.' : '') + '</p>'
+        : '<p class="muted small">No history for this station (it is not in the LWD Tirol archive).</p>');
+    box.querySelectorAll('.seg button').forEach((b) => { b.onclick = () => { span = +b.dataset.s; try { localStorage.setItem('is-span2', span); } catch (e) {} tip(null); detail(p); }; });
+    const c = box.querySelector('#depth-chart');
+    if (c) chart(c, s, p);
+  }
+  function kpi(k, v) { return '<div><small>' + k + '</small><b>' + v + '</b></div>'; }
+
+  // One chart, two panels sharing the time axis: depth (line, measured solid, forecast dashed) on top, new snow per
+  // day (bars, forecast lighter) below. Y axis of the depth fits the numbers shown (not from zero).
+  function chart(box, s, p) {
+    const W = Math.max(300, box.clientWidth || 340), H = 250, L = 36, R = 10, T = 12, D0 = 150, B0 = 172, B1 = 212;
+    const tEnd = s.fut.length ? s.fut[s.fut.length - 1].t : s.now + 7 * DAY;
+    const first = s.meas.length ? s.meas[0].t : s.now - 7 * DAY;
+    const tStart = span ? Math.max(first, s.now - span * DAY) : first;
+    const x = (t) => L + (W - L - R) * (t - tStart) / (tEnd - tStart);
+    const inWin = (q) => q.t >= tStart && q.t <= tEnd;
+    const meas = thin(s.meas.filter(inWin), W), fut = s.fut.filter(inWin);
+    const days = s.days.filter((d) => d.t + DAY > tStart && d.t < tEnd);
+    const vals = meas.concat(fut).map((q) => q.v);
+    let lo = Math.min(...vals), hi = Math.max(...vals);
+    const range = Math.max(hi - lo, 10);
+    const step = [2, 5, 10, 20, 25, 50, 100].find((st) => (range * 1.2) / st <= 5) || 100;
+    lo = Math.max(0, Math.floor((lo - range * 0.1) / step) * step); hi = Math.ceil((hi + range * 0.1) / step) * step;
+    const y = (v) => T + (D0 - T) * (1 - (v - lo) / (hi - lo));
+    const smax = Math.max(4, ...days.map((d) => d.snow));
+    const sstep = [2, 5, 10, 20, 50].find((st) => smax / st <= 2) || 50, stop = Math.ceil(smax / sstep) * sstep;
+    const yb = (v) => B1 - (B1 - B0) * (v / stop);
+
+    let svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="' + H + '" role="img" aria-label="Snow depth measured and forecast, and new snow per day">';
+    // Forecast zone shading, grid and axes.
+    svg += '<rect class="fzone" x="' + x(s.now) + '" y="' + T + '" width="' + Math.max(0, W - R - x(s.now)) + '" height="' + (B1 - T) + '"/>';
+    for (let g = lo; g <= hi + 0.01; g += step) svg += '<line class="grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(g) + '" y2="' + y(g) + '"/><text class="ax" x="' + (L - 5) + '" y="' + (y(g) + 4) + '" text-anchor="end">' + g + '</text>';
+    svg += '<line class="grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + yb(stop) + '" y2="' + yb(stop) + '"/><text class="ax unit" x="' + (L + 3) + '" y="' + (yb(stop) - 3) + '">new snow, ' + stop + ' cm/day line</text>';
+    svg += '<line class="base" x1="' + L + '" x2="' + (W - R) + '" y1="' + B1 + '" y2="' + B1 + '"/>';
+    // Day ticks: every day (7 days), Mondays (30 days), 1st and 15th (season).
+    const dayW = (W - L - R) * DAY / (tEnd - tStart);
+    days.forEach((d) => {
+      const v = vparts(d.t + 12 * HOUR), cx = x(d.t + 12 * HOUR);
+      if (cx < L || cx > W - R) return;
+      const di = Math.round((d.t - days[0].t) / DAY);
+      const lab = span === 7 ? (dayW >= 40 || di % 2 === 0 ? v.weekday + ' ' + v.day : '') : span === 30 ? (v.weekday === 'Mon' ? v.day + ' ' + v.month : '') : (v.day === '1' || v.day === '15' ? v.day + ' ' + v.month : '');
+      if (lab) svg += '<line class="tick" x1="' + x(d.t) + '" x2="' + x(d.t) + '" y1="' + B1 + '" y2="' + (B1 + 4) + '"/><text class="ax" x="' + (span === 7 ? cx : x(d.t)) + '" y="' + (B1 + 16) + '" text-anchor="' + (span === 7 ? 'middle' : 'start') + '">' + lab + '</text>';
+      // New snow bars.
+      if (d.snow >= 0.2) {
+        const bw = Math.max(2, Math.min(18, dayW - 2)), hgt = Math.max(1.5, B1 - yb(d.snow));
+        svg += '<path class="nbar' + (d.t + DAY > s.now ? ' fut' : '') + '" d="' + roundTop(cx - bw / 2, B1 - hgt, bw, hgt) + '"/>';
+        if (span === 7 && d.snow >= 1) svg += '<text class="val" x="' + cx + '" y="' + (B1 - hgt - 3) + '" text-anchor="middle">' + Math.round(d.snow) + '</text>';
+      }
     });
-    box.innerHTML = svg + '</svg>';
-    box.querySelectorAll('.hit').forEach((r) => {
-      const show = (e) => {
-        e.stopPropagation();
-        const i = +r.dataset.i, b = r.getBoundingClientRect();
-        tip('<b>' + dayLabel(d.time[i]) + '</b><br>' + (vals[i] > 0.05 ? vals[i].toFixed(1) + ' cm new snow' : 'No new snow') + '<br>' + Math.round(d.temperature_2m_min[i]) + '° to ' + Math.round(d.temperature_2m_max[i]) + '°C', b.left + b.width / 2, b.top + 20);
-      };
-      r.addEventListener('click', show);
-      r.addEventListener('mouseenter', show);
-    });
+    // Lines.
+    const path = (arr) => arr.map((q, k) => (k ? 'L' : 'M') + x(q.t).toFixed(1) + ',' + y(q.v).toFixed(1)).join('');
+    if (meas.length > 1) svg += '<path class="dline" d="' + path(meas) + '"/>';
+    if (fut.length > 1) svg += '<path class="dline fut" d="' + path(fut) + '"/>';
+    // Now.
+    svg += '<line class="today" x1="' + x(s.now) + '" x2="' + x(s.now) + '" y1="' + T + '" y2="' + B1 + '"/>' +
+      '<text class="ax now" x="' + (x(s.now) + 4) + '" y="' + (T + 10) + '">now</text>';
+    if (p.hs != null) svg += '<circle class="nowdot" cx="' + x(s.now) + '" cy="' + y(p.hs) + '" r="4"/>';
+    // Crosshair + hit area.
+    svg += '<line class="cross" id="cx" x1="0" x2="0" y1="' + T + '" y2="' + B1 + '" visibility="hidden"/><circle class="cross cdot" id="cd" r="4.5" visibility="hidden"/>';
+    svg += '<rect class="hit" x="' + L + '" y="0" width="' + (W - L - R) + '" height="' + B1 + '"/></svg>';
+    box.innerHTML = svg;
+
+    const svgEl = box.querySelector('svg'), cxl = box.querySelector('#cx'), cd = box.querySelector('#cd');
+    const all = meas.concat(fut.slice(1));
+    const move = (e) => {
+      const pt = e.touches ? e.touches[0] : e;
+      const r = svgEl.getBoundingClientRect();
+      const vx = (pt.clientX - r.left) * (W / r.width);
+      const t = tStart + (vx - L) / (W - L - R) * (tEnd - tStart);
+      let q = null, best = Infinity;
+      for (const a of all) { const dd = Math.abs(a.t - t); if (dd < best) { best = dd; q = a; } }
+      if (!q) return;
+      const isF = q.t > s.now;
+      const day = days.find((d) => q.t >= d.t && q.t < d.t + DAY);
+      const v = vparts(q.t);
+      cxl.setAttribute('x1', x(q.t)); cxl.setAttribute('x2', x(q.t)); cxl.setAttribute('visibility', 'visible');
+      cd.setAttribute('cx', x(q.t)); cd.setAttribute('cy', y(q.v)); cd.setAttribute('visibility', 'visible');
+      cd.classList.toggle('fut', isF);
+      tip('<b>' + v.weekday + ' ' + v.day + ' ' + v.month + '</b> ' + v.hour + ':00' + (isF ? ' · forecast' : '') +
+        '<br>' + (isF ? '≈ ' : '') + Math.round(q.v) + ' cm snow depth' +
+        (day ? '<br>' + (day.snow >= 0.2 ? day.snow.toFixed(1) + ' cm new snow that day' : 'No new snow that day') + (day.tmin != null ? '<br>' + Math.round(day.tmin) + '° to ' + Math.round(day.tmax) + '°C' : '') : ''),
+        r.left + x(q.t) * (r.width / W), r.top + y(q.v) * (r.height / H));
+      if (e.type === 'click') e.stopPropagation();
+    };
+    const hit = box.querySelector('.hit');
+    hit.addEventListener('mousemove', move); hit.addEventListener('click', move);
+    hit.addEventListener('touchstart', move, { passive: true }); hit.addEventListener('touchmove', move, { passive: true });
+    hit.addEventListener('mouseleave', () => tip(null));
+  }
+  // At most about one point per 2 px (the season has ~2,000 hours).
+  function thin(arr, W) {
+    const every = Math.max(1, Math.floor(arr.length / (W / 2)));
+    return every === 1 ? arr : arr.filter((q, i) => i % every === 0 || i === arr.length - 1);
   }
   // Bar with 4px rounded top, flat at the baseline.
   function roundTop(x, yTop, w, h) {
@@ -113,7 +223,11 @@
   }
 
   function cm(v) { return v == null ? '–' : Math.round(v) + ' cm'; }
-  function delta(d) { return d == null || Math.abs(d) < 1 ? 'no change in 24 h' : (d > 0 ? '+' : '−') + Math.round(Math.abs(d)) + ' cm in 24 h'; }
+  function delta(d, short) {
+    if (d == null) return '–';
+    if (Math.abs(d) < 1) return short ? 'no change' : 'no change in 24 h';
+    return (d > 0 ? '+' : '−') + Math.round(Math.abs(d)) + ' cm' + (short ? '' : ' in 24 h');
+  }
 
   IS.snow = { render };
 })();
