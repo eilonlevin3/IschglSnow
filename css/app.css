@@ -61,7 +61,7 @@ main { padding-top: 14px; padding-bottom: 10px; }
 .loading { padding: 30px 0; text-align: center; }
 .big { font-size: 28px; font-weight: 800; line-height: 1.15; }
 .big .sub { font-size: 15px; font-weight: 600; color: var(--text-2); }
-#mini { height: 230px; border-radius: 12px; margin-top: 10px; overflow: hidden; background: #1b2430; }
+#mini { height: 320px; border-radius: 12px; margin-top: 10px; overflow: hidden; background: #f3f6fa; }
 .pin { transform: translate(-50%, -50%); display: inline-flex; flex-direction: column; align-items: center; background: rgba(22,27,34,.9); border: 1.5px solid var(--line); border-radius: 9px; padding: 2px 7px; white-space: nowrap; line-height: 1.15; cursor: pointer; }
 .pin b { font-size: 13px; color: var(--text); }
 .pin small { font-size: 10px; color: var(--text-2); }
@@ -150,3 +150,14 @@ tr.fut td { color: var(--text-2); font-style: italic; }
 .lg { display: inline-block; width: 16px; margin-right: 5px; vertical-align: 3px; border-top: 2.5px solid var(--series); }
 .lg.fut { border-top: 2.5px dashed var(--series-light); }
 .lg.bar { width: 9px; height: 9px; border: 0; border-radius: 2px; background: var(--series-light); vertical-align: -1px; }
+/* Snow map, piste-map look (2026-12-31) */
+.place { display: inline-block; transform: translate(-50%, -50%); font: 700 11px system-ui, sans-serif; color: #44505e; white-space: nowrap; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 2px #fff; pointer-events: none; }
+.place.peak { font-weight: 600; font-style: italic; color: #2b5d9c; }
+.place.peak::before { content: '▲ '; font-size: 8px; font-style: normal; }
+.spop .leaflet-popup-content-wrapper { border-radius: 12px; }
+.spop .leaflet-popup-content { margin: 10px 14px; }
+.spop a.leaflet-popup-close-button { font-size: 22px; width: 28px; height: 28px; line-height: 26px; color: var(--text-2); }
+.scard { display: flex; flex-direction: column; gap: 1px; color: var(--text); min-width: 130px; padding-right: 14px; }
+.scard b { font-size: 14px; } .scard span { font-size: 12px; color: var(--text-2); }
+.scard-v { font-size: 24px; font-weight: 700; margin-top: 4px; } .scard-v small { font-size: 12px; font-weight: 500; color: var(--text-2); margin-left: 6px; }
+.scard-go { margin-top: 6px; align-self: flex-start; border: 0; border-radius: 8px; background: #1a73e8; color: #fff; font: 600 13px system-ui, sans-serif; padding: 6px 10px; }

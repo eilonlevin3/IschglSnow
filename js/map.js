@@ -12,6 +12,67 @@
 
   let map = null, me = null, meAcc = null, myPos = null, watching = false, deco = null;
 
+  // Altitude lines (owner 2026-12-31: "a topographic map with altitude lines"): data/contours.json, every 20 m
+  // (scripts/contours.py). 100 m lines bold and labelled from z13; the 20 m lines from z15, where they have room.
+  const Contours = L.Layer.extend({
+    onAdd(m) {
+      const pane = m.getPane('contours') || m.createPane('contours');
+      pane.style.zIndex = 390; pane.style.pointerEvents = 'none'; // under the runs (400)
+      this.c = L.DomUtil.create('canvas', '', pane);
+      this.ev = { moveend: this.draw, zoomstart: () => { this.c.style.visibility = 'hidden'; }, resize: this.draw, viewreset: this.draw };
+      m.on(this.ev, this);
+      if (!this.lines) fetch('data/contours.json').then((r) => r.json()).then((d) => {
+        this.lines = d.lines.map(([e, f]) => {
+          const pts = []; let la = 0, lo = 0;
+          for (let i = 0; i < f.length; i += 2) { la += f[i]; lo += f[i + 1]; pts.push(L.latLng(la / 1e5, lo / 1e5)); }
+          return { e, pts, bb: L.latLngBounds(pts) };
+        });
+        this.draw();
+      }).catch(() => {});
+      this.draw();
+    },
+    onRemove(m) { m.off(this.ev, this); this.c.remove(); },
+    draw() {
+      const m = this._map; if (!m || !this.lines) return;
+      const sz = m.getSize(), dpr = window.devicePixelRatio || 1, c = this.c, z = m.getZoom();
+      c.width = sz.x * dpr; c.height = sz.y * dpr; c.style.width = sz.x + 'px'; c.style.height = sz.y + 'px';
+      L.DomUtil.setPosition(c, m.containerPointToLayerPoint([0, 0])); c.style.visibility = '';
+      const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (z < 12) return;
+      const vb = m.getBounds().pad(0.05), view = L.bounds([0, 0], [sz.x, sz.y]);
+      const minor = z >= 15;
+      const major = [];
+      g.lineJoin = 'round';
+      this.lines.forEach((l) => {
+        const isMaj = l.e % 100 === 0;
+        if ((!isMaj && !minor) || !vb.intersects(l.bb)) return;
+        const P = l.pts.map((p) => m.latLngToContainerPoint(p));
+        g.beginPath(); P.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
+        g.strokeStyle = isMaj ? 'rgba(122,72,30,.8)' : 'rgba(122,72,30,.45)'; g.lineWidth = isMaj ? (z >= 15 ? 1.4 : 1.1) : 0.8;
+        g.stroke();
+        if (isMaj && z >= 13) major.push({ e: l.e, P });
+      });
+      // Height labels along the 100 m lines, upright, every ~320 px, skipping overlaps.
+      const boxes = [];
+      g.font = '600 10.5px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      major.forEach(({ e, P }) => {
+        let acc = 160;
+        for (let i = 1; i < P.length; i++) {
+          const a = P[i - 1], b = P[i], d = a.distanceTo(b); acc += d;
+          if (acc < 320 || d < 3) continue;
+          const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
+          if (!view.contains([x, y])) continue;
+          if (boxes.some((o) => Math.abs(o.x - x) < 40 && Math.abs(o.y - y) < 18)) continue;
+          acc = 0; boxes.push({ x, y });
+          let ang = Math.atan2(b.y - a.y, b.x - a.x); if (ang > Math.PI / 2) ang -= Math.PI; if (ang < -Math.PI / 2) ang += Math.PI;
+          g.save(); g.translate(x, y); g.rotate(ang);
+          g.lineWidth = 3; g.strokeStyle = 'rgba(255,255,255,.85)'; g.strokeText(e, 0, 0);
+          g.fillStyle = '#6b3d14'; g.fillText(e, 0, 0); g.restore();
+        }
+      });
+    },
+  });
+
   // Arrows and labels (owner 2026-12-31): which way each lift goes up and each run goes down, and the run numbers and
   // names when zoomed in. data/arena.json is pre-oriented (scripts/orient.py): runs downhill, lifts uphill.
   // Drawn on one canvas in screen pixels, so arrows keep their spacing at every zoom; redrawn after each move.
@@ -125,20 +186,16 @@
       esri(names._url),
     ]).addTo(map);
     // Sharp relief on top (owner 2026-12-31: higher resolution; no free sharp winter photo exists, every Esri version is
-    // summer): the Austrian 1 m laser-scan terrain shading (basemap.at, to z17) and the Swiss one (swisstopo
-    // swissALTI3D) for Samnaun, multiplied over the imagery so ridges, gullies and pistes stay crisp at high zoom.
+    // summer): the Austrian 1 m laser-scan terrain shading (basemap.at, to z17; it covers the Samnaun side too, so
+    // no Swiss layer: that one overlapped and left a seam), multiplied over the imagery so ridges stay crisp.
     map.createPane('relief'); const rp = map.getPane('relief'); rp.style.zIndex = 250; rp.style.mixBlendMode = 'multiply'; rp.style.pointerEvents = 'none';
-    const relief = L.layerGroup([
-      L.tileLayer('https://mapsneu.wien.gv.at/basemap/bmapgelaende/grau/google3857/{z}/{y}/{x}.jpeg', {
-        pane: 'relief', maxZoom: 19, maxNativeZoom: 17, opacity: 0.55, attribution: 'Relief: <a href="https://basemap.at" target="_blank" rel="noopener">basemap.at</a>',
-      }),
-      L.tileLayer('https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissalti3d-reliefschattierung/default/current/3857/{z}/{x}/{y}.png', {
-        pane: 'relief', maxZoom: 19, maxNativeZoom: 18, opacity: 0.55, bounds: [[46.85, 10.2], [47.0, 10.5]], attribution: '© swisstopo',
-      }),
-    ]);
+    const relief = L.tileLayer('https://mapsneu.wien.gv.at/basemap/bmapgelaende/grau/google3857/{z}/{y}/{x}.jpeg', {
+      pane: 'relief', maxZoom: 19, maxNativeZoom: 17, opacity: 0.55, attribution: 'Relief: <a href="https://basemap.at" target="_blank" rel="noopener">basemap.at</a>',
+    });
     winter.addLayer(relief);
     const runs = L.layerGroup().addTo(map), lifts = L.layerGroup().addTo(map);
-    L.control.layers({ 'Winter (snow)': winter, 'Summer satellite': satNames, Topo: topo }, { 'Ski runs': runs, Lifts: lifts }, { position: 'topright' }).addTo(map);
+    const contours = new Contours().addTo(map);
+    L.control.layers({ 'Winter (snow)': winter, 'Summer satellite': satNames, Topo: topo }, { 'Altitude lines': contours, 'Ski runs': runs, Lifts: lifts }, { position: 'topright' }).addTo(map);
     L.control.zoom({ position: 'bottomright' }).addTo(map);
     map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
     map.attributionControl.addAttribution('© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OSM</a>');

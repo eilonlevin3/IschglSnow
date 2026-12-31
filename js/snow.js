@@ -10,6 +10,9 @@
   let sel = localStorage.getItem('is-station') || 'INAC2';
   let span = +(localStorage.getItem('is-span2') || 7);
   let mini = null;
+  // Place names on the snow map, for orientation ([name, lat, lon, peak]).
+  const PLACES = [['Ischgl', 47.0125, 10.2905], ['Galtür', 46.9685, 10.1865], ['Kappl', 47.0625, 10.378], ['Samnaun', 46.944, 10.361],
+    ['Idalp', 46.9835, 10.3195, 1], ['Alp Trida', 46.9585, 10.3385, 1], ['Mathon', 46.9945, 10.2455]];
 
   async function render(box, force) {
     const st = await IS.data.stations(force);
@@ -34,7 +37,7 @@
     box.innerHTML =
       '<section class="card"><h2>Snow now, measured</h2>' +
         '<div class="stats">' + arena.concat(valley ? [valley] : []).map((p) => '<div><b>' + cm(p.hs) + '</b><span>' + esc(p.name) + ' · ' + p.ele + ' m</span><small>' + (IN_ARENA.has(p.id) ? 'Ischgl ski area' : 'Lowest station') + '</small></div>').join('') + '</div>' +
-        '<p class="muted small">Tap a station on the map or in the list for its graph.</p>' +
+        '<p class="muted small">Blue dots are in the ski area, grey ones in the valleys around it. Tap a dot for its snow now, or a row in the list.</p>' +
         '<div id="mini"></div>' +
       '</section>' +
       '<section class="card" id="detail"></section>' +
@@ -51,22 +54,37 @@
     function select(id, scroll) {
       sel = id; try { localStorage.setItem('is-station', id); } catch (e) {}
       box.querySelectorAll('.arow').forEach((b) => b.classList.toggle('on', b.dataset.id === id));
-      Object.entries(markers).forEach(([k, m]) => { const el = m._icon && m._icon.firstChild; if (el) el.classList.toggle('on', k === id); m.setZIndexOffset(k === id ? 1000 : 0); });
+      Object.entries(markers).forEach(([k, m]) => { m.setStyle({ color: k === id ? '#ffd23f' : '#fff', radius: k === id ? 10 : 8 }); if (k === id) m.bringToFront(); });
       detail(list.find((p) => p.id === id));
       if (scroll) box.querySelector('#detail').scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
     box.querySelectorAll('.arow').forEach((b) => { b.onclick = () => select(b.dataset.id, true); });
 
     if (mini) { mini.remove(); mini = null; }
-    mini = L.map(box.querySelector('#mini'), { zoomControl: false, attributionControl: false, scrollWheelZoom: false, zoomSnap: 0.25 });
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 }).addTo(mini);
-    L.tileLayer('tiles/winter/{z}/{x}/{y}.webp?v=2', { maxZoom: 18, minNativeZoom: 10, maxNativeZoom: 14, bounds: [[46.86, 10.08], [47.10, 10.44]] }).addTo(mini);
-    // The ski area outline (lifts) for orientation.
-    IS.data.arena().then((a) => { if (mini) a.lifts.forEach((l) => L.polyline(l.c, { color: '#ffd23f', weight: 1.5, opacity: 0.8, interactive: false }).addTo(mini)); });
-    list.forEach((p) => {
-      const icon = L.divIcon({ className: '', html: '<div class="pin' + (p.id === sel ? ' on' : '') + (IN_ARENA.has(p.id) ? ' arena' : '') + '"><b>' + cm(p.hs) + '</b><small>' + esc(p.name) + '</small></div>', iconSize: null });
-      markers[p.id] = L.marker([p.lat, p.lon], { icon }).addTo(mini).on('click', () => select(p.id, true));
+    // A piste-map look (owner 2026-12-31: less satellite, more like a ski-area map; dots, no labels over the map):
+    // pale snow ground, grey terrain relief, the runs and lifts, a few place names, and a dot per station. Tap a dot:
+    // its graph below switches to it and a small card shows the depth now, with × to close and a jump to the graph.
+    mini = L.map(box.querySelector('#mini'), { zoomControl: false, attributionControl: false, scrollWheelZoom: false, zoomSnap: 1 }); // whole zooms: fractional ones leave seams in the relief
+    const rp = mini.createPane('relief'); rp.style.mixBlendMode = 'multiply'; rp.style.zIndex = 250; // under lines and dots
+    L.tileLayer('https://mapsneu.wien.gv.at/basemap/bmapgelaende/grau/google3857/{z}/{y}/{x}.jpeg', { pane: 'relief', maxZoom: 18, maxNativeZoom: 17, opacity: 0.45 }).addTo(mini);
+    const RUNC = { novice: '#3d8bff', easy: '#3d8bff', intermediate: '#ee3b35', advanced: '#222', expert: '#222', freeride: '#ff9f1c' };
+    IS.data.arena().then((a) => {
+      if (!mini) return;
+      a.pistes.forEach((r) => { if (!r.a) L.polyline(r.c, { color: RUNC[r.d] || '#888', weight: 1.6, opacity: 0.85, interactive: false }).addTo(mini); });
+      a.lifts.forEach((l) => L.polyline(l.c, { color: '#333', weight: 1.4, opacity: 0.9, interactive: false }).addTo(mini));
+      Object.values(markers).forEach((mk) => mk.bringToFront && mk.bringToFront());
     });
+    PLACES.forEach(([n, la, lo, peak]) => L.marker([la, lo], { interactive: false, keyboard: false, icon: L.divIcon({ className: '', html: '<span class="place' + (peak ? ' peak' : '') + '">' + n + '</span>', iconSize: null }) }).addTo(mini));
+    list.forEach((p) => {
+      const card = () => '<div class="scard"><b>' + esc(p.name) + '</b><span>' + p.ele + ' m' + (IN_ARENA.has(p.id) ? ' · in the ski area' : '') + '</span>' +
+        '<div class="scard-v">' + cm(p.hs) + '<small>' + delta(p.d24) + '</small></div>' +
+        '<button type="button" class="scard-go">Graph ↓</button></div>';
+      markers[p.id] = L.circleMarker([p.lat, p.lon], { radius: 8, weight: 2.5, color: '#fff', fillColor: IN_ARENA.has(p.id) ? '#1a73e8' : '#5b6b80', fillOpacity: 1 })
+        .addTo(mini)
+        .bindPopup(card, { closeButton: true, autoPanPadding: [10, 10], className: 'spop' })
+        .on('click', () => select(p.id, false));
+    });
+    mini.on('popupopen', (e) => { const b = e.popup.getElement().querySelector('.scard-go'); if (b) b.onclick = () => box.querySelector('#detail').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     const fit = () => { if (!mini) return; mini.invalidateSize(); mini.fitBounds(L.latLngBounds(list.map((p) => [p.lat, p.lon])), { padding: [22, 30] }); };
     fit(); requestAnimationFrame(fit);
     select(sel, false);

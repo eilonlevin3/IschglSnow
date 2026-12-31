@@ -6,8 +6,11 @@ The owner's app for skiing at Ischgl, Austria (started 2026-12-27 by Telegram). 
   ski area (Silvretta Arena), zoomable, with ski runs coloured by difficulty, lifts and the owner's location.
   Arrows show travel direction (lifts up from z13, runs down from z14); lift names z14+, run numbers z15+, numbers + names z16+
   (owner 2026-12-31). The winter layer also carries a sharp laser-scan relief (multiply) so high zooms are not just blur.
+  Altitude lines (overlay "Altitude lines", on by default): 100 m bold + labelled from z13, 20 m from z15.
 - **Snow** (`#/snow`): measured snow depth at the stations in and around the ski area, by altitude; tap one
   (mini map or list) for its graph (week / month / season) and the new-snow forecast for the next 7 days.
+  The mini map is a piste-map look (owner 2026-12-31): pale ground + relief, runs, lifts, place names, a dot per station
+  (blue = ski area); tap a dot: graph switches, popup with depth now, × and "Graph ↓". Whole zooms only (fractional = seams).
 
 - Repo: `C:\Repos\Ischgl`. No build step, vanilla JS, classic `<script>` tags, Leaflet 1.9.4 from unpkg.
   Local run: `start.bat` (http://localhost:8784/).
@@ -23,7 +26,8 @@ The owner's app for skiing at Ischgl, Austria (started 2026-12-27 by Telegram). 
 | Snow history | `data/history.json`: hourly snow depth since 1 Oct per LWD station, from the LWD Tirol CSV archive `https://wiski.tirol.gv.at/lawine/produkte/ogd/{ID}/{ID}_HS_{y0}_{y1}.csv` (10-min values, updated about nightly, NO CORS). `scripts/fetch_history.py` (stdlib) run by `.github/workflows/history.yml` 4x a day, commits when changed. Spiss (hydro service) has no archive. |
 | Graph (one per station) | Measured line (history + live reading), forecast dashed = measured now + ECMWF IFS hourly snow-depth change (one model, no switch jumps), its rises scaled by local new snow / ECMWF new snow so it agrees with the bars. Bars: new snow per day, Open-Meteo best match (fine grid, altitudes differ), past days too. Spans 7 days / 30 days / season, forecast always 7 days. Y axis fits the data. Owner 2026-12-30: history + forecast in one graph like Dawn Patrol, phone-first. |
 | LWD PNG graph | Only linked ("Full station graph"). |
-| Relief (winter layer) | basemap.at `bmapgelaende` (Austrian 1 m laser-scan terrain shading, to z17, CC BY 4.0) and swisstopo `swissalti3d-reliefschattierung` (Samnaun), in a `mix-blend-mode: multiply` pane at 55%. Owner 2026-12-31 asked for sharp winter imagery: none is free (all Esri Wayback versions 2014-2026 checked: summer only; no winter Tirol orthophoto service found), so Sentinel-2 10 m snow colours + 1 m relief. |
+| Relief (winter layer, snow mini map) | basemap.at `bmapgelaende` (Austrian 1 m laser-scan terrain shading, to z17, CC BY 4.0; it covers Samnaun too; a swisstopo layer was tried and dropped: double shading and a seam), in a `mix-blend-mode: multiply` pane at 55%. Owner 2026-12-31 asked for sharp winter imagery: none is free (all Esri Wayback versions 2014-2026 checked: summer only; no winter Tirol orthophoto service found), so Sentinel-2 10 m snow colours + 1 m relief. |
+| Altitude lines | `data/contours.json` (1.3 MB, ~0.5 MB gzipped) from `scripts/contours.py`: terrarium z14 DEM, gaussian 1.6 px, matplotlib contours every 20 m, Douglas-Peucker ~8 m, box 46.88-47.08 N, 10.15-10.45 E; delta-encoded 1e-5 degrees. Drawn by the `Contours` canvas layer in js/map.js. |
 | Direction | `scripts/orient.py` reorders `data/arena.json` points by AWS terrarium heights (z13) at the ends: runs downhill, lifts uphill; ends <8 m apart keep OSM order (OSM draws pistes downhill). Rerun after refreshing arena.json. Stores `h: [start, end]` m. |
 
 **Why not model snow depth:** Open-Meteo `snow_depth` (2026-12-27 check) jumps where `best_match` switches
