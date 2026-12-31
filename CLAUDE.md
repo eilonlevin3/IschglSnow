@@ -4,6 +4,8 @@ The owner's app for skiing at Ischgl, Austria (started 2026-12-27 by Telegram). 
 
 - **Map** (`#/map`): winter satellite map (Sentinel-2 with terrain shading; Esri summer imagery and Topo as options) of the Ischgl–Samnaun
   ski area (Silvretta Arena), zoomable, with ski runs coloured by difficulty, lifts and the owner's location.
+  Arrows show travel direction (lifts up from z13, runs down from z14); lift names z14+, run numbers z15+, numbers + names z16+
+  (owner 2026-12-31). The winter layer also carries a sharp laser-scan relief (multiply) so high zooms are not just blur.
 - **Snow** (`#/snow`): measured snow depth at the stations in and around the ski area, by altitude; tap one
   (mini map or list) for its graph (week / month / season) and the new-snow forecast for the next 7 days.
 
@@ -21,6 +23,8 @@ The owner's app for skiing at Ischgl, Austria (started 2026-12-27 by Telegram). 
 | Snow history | `data/history.json`: hourly snow depth since 1 Oct per LWD station, from the LWD Tirol CSV archive `https://wiski.tirol.gv.at/lawine/produkte/ogd/{ID}/{ID}_HS_{y0}_{y1}.csv` (10-min values, updated about nightly, NO CORS). `scripts/fetch_history.py` (stdlib) run by `.github/workflows/history.yml` 4x a day, commits when changed. Spiss (hydro service) has no archive. |
 | Graph (one per station) | Measured line (history + live reading), forecast dashed = measured now + ECMWF IFS hourly snow-depth change (one model, no switch jumps), its rises scaled by local new snow / ECMWF new snow so it agrees with the bars. Bars: new snow per day, Open-Meteo best match (fine grid, altitudes differ), past days too. Spans 7 days / 30 days / season, forecast always 7 days. Y axis fits the data. Owner 2026-12-30: history + forecast in one graph like Dawn Patrol, phone-first. |
 | LWD PNG graph | Only linked ("Full station graph"). |
+| Relief (winter layer) | basemap.at `bmapgelaende` (Austrian 1 m laser-scan terrain shading, to z17, CC BY 4.0) and swisstopo `swissalti3d-reliefschattierung` (Samnaun), in a `mix-blend-mode: multiply` pane at 55%. Owner 2026-12-31 asked for sharp winter imagery: none is free (all Esri Wayback versions 2014-2026 checked: summer only; no winter Tirol orthophoto service found), so Sentinel-2 10 m snow colours + 1 m relief. |
+| Direction | `scripts/orient.py` reorders `data/arena.json` points by AWS terrarium heights (z13) at the ends: runs downhill, lifts uphill; ends <8 m apart keep OSM order (OSM draws pistes downhill). Rerun after refreshing arena.json. Stores `h: [start, end]` m. |
 
 **Why not model snow depth:** Open-Meteo `snow_depth` (2026-12-27 check) jumps where `best_match` switches
 models (ICON-D2 → EU → global: Ischgl 54 → 118 cm in two days on 9 cm of snow), and the models barely tell
@@ -34,6 +38,6 @@ Units: cm (Austrian resorts report cm; the owner said "inches" in passing, offer
 
 ## Ideas not built yet (ask the owner first)
 
-- Lift and run names on the map at high zoom; open/closed lift status (would need the resort's data).
-- Search a run or lift by number; piste numbers drawn on the map.
+- Open/closed lift status (would need the resort's data).
+- Search a run or lift by number.
 - Village snow (Ischgl 1377 m) needs a source; the model is unreliable.

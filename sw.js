@@ -1,7 +1,7 @@
 /* Network-first app shell so updates show at once; the cached copy when offline.
  * Snow answers are kept by the app in localStorage. Same-origin files (incl. the winter tiles, about 2 MB) are
  * cached as they load, so the winter map works offline where it was seen; Esri/Topo tiles are not cached. */
-const CACHE = 'ischgl-v2';
+const CACHE = 'ischgl-v3';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/data.js', 'js/map.js', 'js/snow.js', 'js/app.js', 'data/arena.json', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
