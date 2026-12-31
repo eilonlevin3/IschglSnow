@@ -142,7 +142,7 @@
         '<div class="legend-row"><span><i class="lg meas"></i>Measured</span><span><i class="lg fut"></i>Forecast</span><span><i class="lg bar"></i>New snow / day</span>' +
           s.past.map((ps, i) => '<span><i class="lg p' + i + '"></i>' + ps.label + '</span>').join('') + '</div>' +
         '<p class="small muted">Touch and slide along the graph for each day. Measured by the station (LWD Tirol); the forecast adds the ECMWF model\'s change in depth (new snow, settling, melt) to the depth measured now.' +
-        (s.past.length ? ' Grey lines: the same station on the same dates in the last two seasons (daily, at noon).' : '') +
+        (s.past.length ? ' Orange lines: the same station on the same dates in the last two seasons (daily, at noon).' : '') +
         (p.plot ? ' <a href="' + IS.data.plotUrl(p.plot, 'winter') + '" target="_blank" rel="noopener">Full station graph</a>.' : '') + '</p>'
         : '<p class="muted small">No history for this station (it is not in the LWD Tirol archive).</p>');
     box.querySelectorAll('.seg button').forEach((b) => { b.onclick = () => { span = +b.dataset.s; try { localStorage.setItem('is-span2', span); } catch (e) {} tip(null); detail(p); }; });
