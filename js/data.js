@@ -71,6 +71,22 @@ window.IS = window.IS || {};
     return out;
   }
 
+  // The two previous seasons, one value a day (data/past.json from scripts/past.py; owner 2026-12-31: last 2 years
+  // in the graph). Each day is moved onto this season's calendar (same days since 1 Oct) so the lines overlay.
+  async function past(force) {
+    const d = (await getJSON('past1', 'data/past.json', force)).data;
+    const now = new Date(), y = now.getMonth() >= 9 ? now.getFullYear() : now.getFullYear() - 1;
+    const t0 = Date.parse(y + '-10-01T12:00:00+01:00');
+    const out = {};
+    Object.keys(d.seasons).sort().reverse().forEach((y0) => {
+      const label = y0 + '/' + String(+y0 + 1).slice(2);
+      for (const [id, vals] of Object.entries(d.seasons[y0].stations)) {
+        (out[id] = out[id] || []).push({ label, pts: vals.map((v, i) => (v == null ? null : { t: t0 + i * 864e5, v })).filter(Boolean) });
+      }
+    });
+    return out;
+  }
+
   // Model for the graphs. Daily new snow and temperatures from 1 Oct (past_days) to 7 days ahead: Open-Meteo best
   // match (fine ICON-D2 grid first, so altitudes differ; ECMWF's 25 km cell gives every station the same number).
   // Hourly snow depth ahead: ECMWF IFS (one model the whole week, no jumps where models switch), used only as a
@@ -135,6 +151,6 @@ window.IS = window.IS || {};
   const VF = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Vienna', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   function vparts(ms) { const o = {}; VF.formatToParts(new Date(ms)).forEach((x) => { o[x.type] = x.value; }); return o; }
 
-  IS.data = { AREA, stations, forecast, history, model, plotUrl, arena };
+  IS.data = { AREA, stations, forecast, history, past, model, plotUrl, arena };
   IS.util = { parse, dayLabel, viennaHour, esc, ago, tip, MONTHS, vparts };
 })();

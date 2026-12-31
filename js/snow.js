@@ -18,15 +18,17 @@
   async function render(box, force) {
     const st = await IS.data.stations(force);
     const list = st.list.slice().sort((a, b) => b.ele - a.ele);
-    let md = {}, hist = {};
+    let md = {}, hist = {}, past = {};
     await Promise.all([
       IS.data.model(list, force).then((r) => { md = r; }).catch(() => {}),   // forecast is extra
       IS.data.history(force).then((r) => { hist = r; }).catch(() => {}),
+      IS.data.past(force).then((r) => { past = r; }).catch(() => {}),     // last 2 seasons, for comparison
     ]);
     const now = Date.now();
     list.forEach((p) => {
       p.m = md[p.id];
       p.hist = hist[p.id] || [];
+      p.past = past[p.id] || [];
       const d = p.m && p.m.daily;
       p.next7 = d ? d.time.reduce((s, t, i) => s + (t * 1000 >= now - DAY + HOUR ? d.snowfall_sum[i] || 0 : 0), 0) : null;
     });
@@ -118,7 +120,7 @@
     }
     const d = p.m && p.m.daily;
     const days = d ? d.time.map((t, i) => ({ t: t * 1000, snow: d.snowfall_sum[i] || 0, tmin: d.temperature_2m_min[i], tmax: d.temperature_2m_max[i] })) : [];
-    return { now, meas, fut, days };
+    return { now, meas, fut, days, past: p.past || [] };
   }
 
   function detail(p) {
@@ -137,8 +139,10 @@
       '<div class="chart-head"><h3 class="ch">Snow depth (cm)</h3><div class="seg">' +
         SPANS.map(([k, n]) => '<button data-s="' + k + '"' + (k === span ? ' class="on"' : '') + '>' + n + '</button>').join('') + '</div></div>' +
       (s.meas.length > 1 || s.fut.length > 1 ? '<div class="chart" id="depth-chart"></div>' +
-        '<div class="legend-row"><span><i class="lg meas"></i>Measured</span><span><i class="lg fut"></i>Forecast</span><span><i class="lg bar"></i>New snow / day</span></div>' +
+        '<div class="legend-row"><span><i class="lg meas"></i>Measured</span><span><i class="lg fut"></i>Forecast</span><span><i class="lg bar"></i>New snow / day</span>' +
+          s.past.map((ps, i) => '<span><i class="lg p' + i + '"></i>' + ps.label + '</span>').join('') + '</div>' +
         '<p class="small muted">Touch and slide along the graph for each day. Measured by the station (LWD Tirol); the forecast adds the ECMWF model\'s change in depth (new snow, settling, melt) to the depth measured now.' +
+        (s.past.length ? ' Grey lines: the same station on the same dates in the last two seasons (daily, at noon).' : '') +
         (p.plot ? ' <a href="' + IS.data.plotUrl(p.plot, 'winter') + '" target="_blank" rel="noopener">Full station graph</a>.' : '') + '</p>'
         : '<p class="muted small">No history for this station (it is not in the LWD Tirol archive).</p>');
     box.querySelectorAll('.seg button').forEach((b) => { b.onclick = () => { span = +b.dataset.s; try { localStorage.setItem('is-span2', span); } catch (e) {} tip(null); detail(p); }; });
@@ -158,7 +162,9 @@
     const inWin = (q) => q.t >= tStart && q.t <= tEnd;
     const meas = thin(s.meas.filter(inWin), W), fut = s.fut.filter(inWin);
     const days = s.days.filter((d) => d.t + DAY > tStart && d.t < tEnd);
-    const vals = meas.concat(fut).map((q) => q.v);
+    // Last 2 seasons on this season's calendar (owner 2026-12-31), over the whole window incl. the forecast week.
+    const past = s.past.map((ps) => ({ label: ps.label, pts: ps.pts.filter((q) => q.t >= tStart - DAY && q.t <= tEnd + DAY) })).filter((ps) => ps.pts.length > 1);
+    const vals = meas.concat(fut, ...past.map((ps) => ps.pts)).map((q) => q.v);
     let lo = Math.min(...vals), hi = Math.max(...vals);
     const range = Math.max(hi - lo, 10);
     const step = [2, 5, 10, 20, 25, 50, 100].find((st) => (range * 1.2) / st <= 5) || 100;
@@ -191,6 +197,8 @@
     });
     // Lines.
     const path = (arr) => arr.map((q, k) => (k ? 'L' : 'M') + x(q.t).toFixed(1) + ',' + y(q.v).toFixed(1)).join('');
+    const clip = (q) => ({ t: Math.min(tEnd, Math.max(tStart, q.t)), v: q.v });
+    past.forEach((ps, i) => { svg += '<path class="pline p' + i + '" d="' + path(ps.pts.map(clip)) + '"/>'; });
     if (meas.length > 1) svg += '<path class="dline" d="' + path(meas) + '"/>';
     if (fut.length > 1) svg += '<path class="dline fut" d="' + path(fut) + '"/>';
     // Now.
@@ -215,11 +223,13 @@
       const isF = q.t > s.now;
       const day = days.find((d) => q.t >= d.t && q.t < d.t + DAY);
       const v = vparts(q.t);
+      const pv = past.map((ps) => { let b = null, bd = DAY; for (const a of ps.pts) { const dd = Math.abs(a.t - q.t); if (dd <= bd) { bd = dd; b = a; } } return b ? ps.label + ': ' + Math.round(b.v) + ' cm' : null; }).filter(Boolean);
       cxl.setAttribute('x1', x(q.t)); cxl.setAttribute('x2', x(q.t)); cxl.setAttribute('visibility', 'visible');
       cd.setAttribute('cx', x(q.t)); cd.setAttribute('cy', y(q.v)); cd.setAttribute('visibility', 'visible');
       cd.classList.toggle('fut', isF);
       tip('<b>' + v.weekday + ' ' + v.day + ' ' + v.month + '</b> ' + v.hour + ':00' + (isF ? ' · forecast' : '') +
         '<br>' + (isF ? '≈ ' : '') + Math.round(q.v) + ' cm snow depth' +
+        (pv.length ? '<br><span class="muted">Same day ' + pv.join(', ') + '</span>' : '') +
         (day ? '<br>' + (day.snow >= 0.2 ? day.snow.toFixed(1) + ' cm new snow that day' : 'No new snow that day') + (day.tmin != null ? '<br>' + Math.round(day.tmin) + '° to ' + Math.round(day.tmax) + '°C' : '') : ''),
         r.left + x(q.t) * (r.width / W), r.top + y(q.v) * (r.height / H));
       if (e.type === 'click') e.stopPropagation();
