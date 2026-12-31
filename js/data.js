@@ -38,6 +38,16 @@ window.IS = window.IS || {};
     // One station per name: the hydro service has a second Jamtalhütte gauge; keep the LWD one.
     const seen = new Set();
     const uniq = list.sort((a, b) => (a.op === 'LWD Tirol' ? 0 : 1) - (b.op === 'LWD Tirol' ? 0 : 1)).filter((p) => !seen.has(p.name) && seen.add(p.name));
+    // Swiss SLF station(s) in the ski area (Ravaischer Salaas above Samnaun): no CORS, so their latest reading comes
+    // from data/history.json ("extra", refreshed 4x a day by the GitHub Action); 24/72 h change from its hourly values.
+    try {
+      const h = (await getJSON('hist1', 'data/history.json', force)).data, t0 = Date.parse(h.start);
+      Object.entries(h.extra || {}).forEach(([id, x]) => {
+        const v = h.stations[id] || [], at = Date.parse(x.at), i = Math.floor((at + 36e5 / 2 - t0) / 36e5);
+        const back = (hrs) => { for (let j = i - hrs; j >= i - hrs - 3; j--) if (v[j] != null) return x.hs - v[j]; return null; };
+        uniq.push({ id, name: x.name, lat: x.lat, lon: x.lon, ele: x.ele, hs: x.hs, d24: back(24), d72: back(72), t: x.t, at: x.at, op: x.op });
+      });
+    } catch (e) { /* history missing: LWD stations only */ }
     return { at: res.at, stale: res.stale, list: uniq };
   }
 

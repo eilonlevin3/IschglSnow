@@ -4,15 +4,16 @@
 (function () {
   const { esc, ago, tip, vparts } = IS.util;
   // Stations in the Ischgl ski area itself come first in the story; the rest are nearby.
-  const IN_ARENA = new Set(['INAC2', 'IPIS2']);
+  const IN_ARENA = new Set(['INAC2', 'IPIS2', 'SMN2']); // SMN2 = Ravaischer Salaas (SLF, Swiss side)
   const SPANS = [[7, '7 days'], [30, '30 days'], [0, 'Season']];
   const DAY = 864e5, HOUR = 36e5;
   let sel = localStorage.getItem('is-station') || 'INAC2';
   let span = +(localStorage.getItem('is-span2') || 7);
   let mini = null;
   // Place names on the snow map, for orientation ([name, lat, lon, peak]).
-  const PLACES = [['Ischgl', 47.0125, 10.2905], ['Galtür', 46.9685, 10.1865], ['Kappl', 47.0625, 10.378], ['Samnaun', 46.944, 10.361],
-    ['Idalp', 46.9835, 10.3195, 1], ['Alp Trida', 46.9585, 10.3385, 1], ['Mathon', 46.9945, 10.2455]];
+  const PLACES = [['Ischgl', 47.0125, 10.2905], ['Samnaun', 46.944, 10.361], ['Idalp', 46.9835, 10.3195, 1], ['Alp Trida', 46.9585, 10.3385, 1],
+    ['Palinkopf', 46.9535, 10.2925, 1], ['Greitspitz', 46.9665, 10.3555, 1]];
+  const SKI_AREA = [[46.935, 10.265], [47.02, 10.395]];
 
   async function render(box, force) {
     const st = await IS.data.stations(force);
@@ -32,12 +33,11 @@
     if (!list.find((p) => p.id === sel)) sel = (list.find((p) => IN_ARENA.has(p.id)) || list[0]).id;
     const max = Math.max(...list.map((p) => p.hs), 20);
     const arena = list.filter((p) => IN_ARENA.has(p.id));
-    const valley = list.slice().sort((a, b) => a.ele - b.ele)[0];
 
     box.innerHTML =
       '<section class="card"><h2>Snow now, measured</h2>' +
-        '<div class="stats">' + arena.concat(valley ? [valley] : []).map((p) => '<div><b>' + cm(p.hs) + '</b><span>' + esc(p.name) + ' · ' + p.ele + ' m</span><small>' + (IN_ARENA.has(p.id) ? 'Ischgl ski area' : 'Lowest station') + '</small></div>').join('') + '</div>' +
-        '<p class="muted small">Blue dots are in the ski area, grey ones in the valleys around it. Tap a dot for its snow now, or a row in the list.</p>' +
+        '<div class="stats">' + arena.map((p) => '<div><b>' + cm(p.hs) + '</b><span>' + esc(p.name) + ' · ' + p.ele + ' m</span><small>' + (p.op === 'SLF' ? 'Samnaun side' : 'Ischgl side') + '</small></div>').join('') + '</div>' +
+        '<p class="muted small">The ' + arena.length + ' measuring stations in the ski area. Tap a dot for its snow now. Valley stations are in the list below.</p>' +
         '<div id="mini"></div>' +
       '</section>' +
       '<section class="card" id="detail"></section>' +
@@ -47,8 +47,8 @@
           '<span class="abar"><i style="width:' + Math.max(1, p.hs / max * 100).toFixed(1) + '%"></i></span>' +
           '<span class="av"><b>' + cm(p.hs) + '</b><small>' + (p.next7 >= 1 ? '+' + Math.round(p.next7) + ' cm coming' : delta(p.d24)) + '</small></span>' +
         '</button>').join('') +
-      '</div><p class="small muted">Snow depth measured by the Tirol avalanche service (LWD Tirol) stations in and around the Ischgl ski area. There is no station in Ischgl village (1377 m). "Coming" = new snow forecast for the next 7 days at that altitude (it settles, so depth grows less).</p></section>' +
-      '<p class="small muted foot">Measured snow: <a href="https://lawinen.report/weather/stations" target="_blank" rel="noopener">LWD Tirol / avalanche.report</a>. Forecast: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>, ECMWF model (CC BY 4.0). Updated ' + ago(st.at) + (st.stale ? ' (offline copy)' : '') + '.</p>';
+      '</div><p class="small muted">Snow depth measured by the Tirol avalanche service (LWD Tirol) and Swiss SLF stations in and around the Ischgl ski area. There is no station in Ischgl village (1377 m). "Coming" = new snow forecast for the next 7 days at that altitude (it settles, so depth grows less).</p></section>' +
+      '<p class="small muted foot">Measured snow: <a href="https://lawinen.report/weather/stations" target="_blank" rel="noopener">LWD Tirol / avalanche.report</a>; Ravaischer Salaas: <a href="https://www.slf.ch" target="_blank" rel="noopener">SLF</a> (CC BY 4.0, refreshed every few hours). Forecast: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>, ECMWF model (CC BY 4.0). Updated ' + ago(st.at) + (st.stale ? ' (offline copy)' : '') + '.</p>';
 
     const markers = {};
     function select(id, scroll) {
@@ -75,7 +75,7 @@
       Object.values(markers).forEach((mk) => mk.bringToFront && mk.bringToFront());
     });
     PLACES.forEach(([n, la, lo, peak]) => L.marker([la, lo], { interactive: false, keyboard: false, icon: L.divIcon({ className: '', html: '<span class="place' + (peak ? ' peak' : '') + '">' + n + '</span>', iconSize: null }) }).addTo(mini));
-    list.forEach((p) => {
+    arena.forEach((p) => { // only the ski-area stations on this map (owner 2026-12-31)
       const card = () => '<div class="scard"><b>' + esc(p.name) + '</b><span>' + p.ele + ' m' + (IN_ARENA.has(p.id) ? ' · in the ski area' : '') + '</span>' +
         '<div class="scard-v">' + cm(p.hs) + '<small>' + delta(p.d24) + '</small></div>' +
         '<button type="button" class="scard-go">Graph ↓</button></div>';
@@ -85,7 +85,7 @@
         .on('click', () => select(p.id, false));
     });
     mini.on('popupopen', (e) => { const b = e.popup.getElement().querySelector('.scard-go'); if (b) b.onclick = () => box.querySelector('#detail').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
-    const fit = () => { if (!mini) return; mini.invalidateSize(); mini.fitBounds(L.latLngBounds(list.map((p) => [p.lat, p.lon])), { padding: [22, 30] }); };
+    const fit = () => { if (!mini) return; mini.invalidateSize(); mini.fitBounds(SKI_AREA, { padding: [6, 6] }); };
     fit(); requestAnimationFrame(fit);
     select(sel, false);
   }

@@ -193,9 +193,25 @@
       pane: 'relief', maxZoom: 19, maxNativeZoom: 17, opacity: 0.55, attribution: 'Relief: <a href="https://basemap.at" target="_blank" rel="noopener">basemap.at</a>',
     });
     winter.addLayer(relief);
-    const runs = L.layerGroup().addTo(map), lifts = L.layerGroup().addTo(map);
+    // Layers to switch (owner 2026-12-31): Runs & lifts, Lunch, Après-ski (plus the altitude lines).
+    const runs = L.layerGroup(), lifts = L.layerGroup();
+    const runsLifts = L.layerGroup([runs, lifts]).addTo(map);
+    const lunch = L.layerGroup().addTo(map), apres = L.layerGroup();
     const contours = new Contours().addTo(map);
-    L.control.layers({ 'Winter (snow)': winter, 'Summer satellite': satNames, Topo: topo }, { 'Altitude lines': contours, 'Ski runs': runs, Lifts: lifts }, { position: 'topright' }).addTo(map);
+    L.control.layers({ 'Winter (snow)': winter, 'Summer satellite': satNames, Topo: topo },
+      { 'Runs &amp; lifts': runsLifts, '🍽 Lunch': lunch, '🍺 Après-ski': apres, 'Altitude lines': contours }, { position: 'topright' }).addTo(map);
+    fetch('data/poi.json').then((r) => r.json()).then((d) => {
+      const KIND = { restaurant: 'Restaurant', cafe: 'Café', fast_food: 'Snack bar', alpine_hut: 'Hut', bar: 'Bar', pub: 'Pub', nightclub: 'Club', biergarten: 'Beer garden' };
+      const add = (list, group, cls, emo) => list.forEach((p) => {
+        const web = p.web ? '<br><a href="' + esc(/^https?:/.test(p.web) ? p.web : 'https://' + p.web) + '" target="_blank" rel="noopener">Website</a>' : '';
+        const pop = '<b>' + esc(p.n) + '</b><br>' + (KIND[p.k] || p.k) + (p.v ? ', ' + esc(p.v) : '') + ' · ' + p.h.toLocaleString() + ' m' +
+          (p.cu ? '<br><small>' + esc(p.cu.replace(/;/g, ', ').replace(/_/g, ' ')) + '</small>' : '') + (p.oh ? '<br><small>' + esc(p.oh) + '</small>' : '') + web;
+        L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', html: '<span class="poi ' + cls + '">' + emo + '</span>', iconSize: [26, 26], iconAnchor: [13, 13] }) })
+          .bindPopup(pop).addTo(group);
+      });
+      add(d.lunch, lunch, 'lunch', '🍽'); add(d.apres, apres, 'apres', '🍺');
+    }).catch(() => {});
+    stay();
     L.control.zoom({ position: 'bottomright' }).addTo(map);
     map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
     map.attributionControl.addAttribution('© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OSM</a>');
@@ -219,7 +235,7 @@
         [l.c[0], l.c[l.c.length - 1]].forEach((c) => L.circleMarker(c, { renderer, radius: 3.5, color: '#111', weight: 1.5, fillColor: '#ffd23f', fillOpacity: 1 }).bindPopup(pop).addTo(lifts));
       });
       deco = new Deco(a); map.addLayer(deco);
-      const sync = () => { deco.show.runs = map.hasLayer(runs); deco.show.lifts = map.hasLayer(lifts); deco.draw(); };
+      const sync = () => { deco.show.runs = deco.show.lifts = map.hasLayer(runsLifts); deco.draw(); };
       map.on('overlayadd overlayremove', sync);
     });
 
@@ -229,7 +245,8 @@
       const d = L.DomUtil.create('div', 'legend-box folded');
       const row = (sw, t) => '<div><span class="lg ' + sw + '"></span>' + t + '</div>';
       d.innerHTML = '<b class="lg-title">Key ▸</b><div class="lg-body">' + row('blue', 'Easy') + row('red', 'Intermediate') + row('black', 'Difficult') +
-        row('route', 'Ski route') + row('lift', 'Lift') + row('me', 'You') + '</div>';
+        row('route', 'Ski route') + row('lift', 'Lift') + '<div><span class="poi lunch sm">🍽</span>Lunch</div><div><span class="poi apres sm">🍺</span>Après-ski</div>' +
+        (localStorage.getItem('is-stay') ? '<div><span class="poi stay sm">🏨</span>Your hotel</div>' : '') + row('me', 'You') + '</div>';
       L.DomEvent.disableClickPropagation(d);
       d.querySelector('.lg-title').onclick = () => { d.classList.toggle('folded'); d.querySelector('.lg-title').textContent = d.classList.contains('folded') ? 'Key ▸' : 'Key ▾'; };
       return d;
@@ -246,6 +263,24 @@
     };
     loc.addTo(map);
     watch();
+  }
+
+  // Your hotel. Kept on the phone only (the app is public): a personal link #/map?stay=lat,lon&name=..&addr=..&dates=..
+  // saves it in localStorage, then the address bar is cleaned. #/map?stay=clear removes it.
+  function stay() {
+    const q = new URLSearchParams((location.hash.split('?')[1]) || '');
+    if (q.has('stay')) {
+      if (q.get('stay') === 'clear') localStorage.removeItem('is-stay');
+      else {
+        const [lat, lon] = q.get('stay').split(',').map(Number);
+        if (isFinite(lat) && isFinite(lon)) localStorage.setItem('is-stay', JSON.stringify({ lat, lon, n: q.get('name') || 'Your hotel', a: q.get('addr') || '', d: q.get('dates') || '' }));
+      }
+      history.replaceState(null, '', '#/map');
+    }
+    let s = null; try { s = JSON.parse(localStorage.getItem('is-stay')); } catch (e) {}
+    if (!s) return;
+    L.marker([s.lat, s.lon], { zIndexOffset: 1000, icon: L.divIcon({ className: '', html: '<span class="poi stay">🏨</span>', iconSize: [34, 34], iconAnchor: [17, 17] }) })
+      .bindPopup('<b>' + esc(s.n) + '</b><br>Your hotel' + (s.a ? '<br>' + esc(s.a) : '') + (s.d ? '<br>' + esc(s.d) : '')).addTo(map);
   }
 
   function watch() {

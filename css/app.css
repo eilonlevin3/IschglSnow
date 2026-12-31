@@ -161,3 +161,9 @@ tr.fut td { color: var(--text-2); font-style: italic; }
 .scard b { font-size: 14px; } .scard span { font-size: 12px; color: var(--text-2); }
 .scard-v { font-size: 24px; font-weight: 700; margin-top: 4px; } .scard-v small { font-size: 12px; font-weight: 500; color: var(--text-2); margin-left: 6px; }
 .scard-go { margin-top: 6px; align-self: flex-start; border: 0; border-radius: 8px; background: #1a73e8; color: #fff; font: 600 13px system-ui, sans-serif; padding: 6px 10px; }
+/* Map places: lunch, après-ski, your hotel (2026-12-31) */
+.poi { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; font-size: 14px; line-height: 1; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
+.poi.lunch { background: #1f9d55; }
+.poi.apres { background: #e8590c; }
+.poi.stay { width: 34px; height: 34px; font-size: 19px; background: #7b2ff7; border-width: 2.5px; }
+.poi.sm { width: 18px; height: 18px; font-size: 10px; border-width: 1.5px; margin: 0 1px; box-shadow: none; }
